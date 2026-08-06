@@ -178,9 +178,21 @@ pnpm seed        # creates the tables, an admin user and one layout document
 pnpm dev         # http://localhost:3000/admin — admin@example.com / admin
 ```
 
-Open a `layouts` document. Expect the first open after a server start
-to be the slow one and later opens to be fast: `getClientSchemaMap` keeps the built map in a process global
-keyed by collection slug and returns early on a hit, so the cost is paid once per process.
+Open a `layouts` document. The first open after a server start is the slow one and later opens are fast:
+`getClientSchemaMap` keeps the built map in a process global keyed by collection slug and returns early on a
+hit, so the cost is paid once per process.
+
+Measured over HTTP on a 20-leaf library, logged in, with the admin route compiled beforehand so its compile is
+not inside the timing — three fresh server processes per stack:
+
+| | cold open | warm open |
+|---|---|---|
+| stock | 1.23 s | 0.18 s |
+| patched | 0.72 s | 0.17 s |
+
+The 0.51 s difference is the schema map, and it matches what `pnpm measure` reports headlessly for that size
+(518 ms → 12 ms). The warm column is identical either way, which is the point: once the map is cached there is
+nothing left for the patch to save.
 
 Table count grows quickly with the library size, so start small (`LEAF_COUNT=10`) if you are pushing a schema.
 
@@ -192,6 +204,7 @@ src/blocks/           the generator — LEAF_COUNT, CONTAINER_COUNT, SLOTS_PER_C
 src/collections/      layouts (the library is mounted here), simple (the control)
 scripts/measure.mjs   stock vs patched, both defects, one process
 scripts/verify-*.mjs  the equivalence proofs
+scripts/seed.mjs      tables, an admin user and one layout, for the browser walkthrough
 ```
 
 The blocks are called `leaf01`, `container01` and their fields `heading` / `body` / `count` / `enabled` on
@@ -206,8 +219,9 @@ Worth being explicit, since the point of this repo is evidence:
   rejected the first version of that patch with 270 differences, which is how the identity bug above was found.
 - The patches applied to published tarballs with `patch --dry-run` for the version ranges in the table.
 - `pnpm install` with `patchedDependencies` uncommented, then confirmed the patched code is what ends up in
-  `node_modules`.
-- `DB_PUSH=true` schema push and `/admin` served over HTTP.
+  `node_modules` — and that it is what actually runs: the schema-map helper appears in Next's server bundle,
+  and `payload` is externalised, so its patched file is loaded straight from `node_modules`.
+- The admin panel served over HTTP on both stacks, logged in, cold and warm, three server processes each.
 
 Not run here: the npm / yarn / bun instructions above (written from their documented behaviour, not executed),
 a production `pnpm build && pnpm start`, and the patched code on any version other than 3.87.0 — the version
