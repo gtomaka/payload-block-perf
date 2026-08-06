@@ -1,0 +1,15 @@
+This repository contains patch files under `patches/`.
+
+Those patches carry excerpts of Payload's compiled output — the context lines a unified diff needs in order to
+apply, plus the lines being changed. That code is:
+
+    Payload CMS
+    Copyright (c) Payload CMS, Inc.
+    Licensed under the MIT License
+    https://github.com/payloadcms/payload
+
+It is included here under the terms of that MIT license, for the purpose of describing and distributing a change
+to it. Everything else in this repository — the reproduction app, the measurement and verification scripts, and
+the documentation — is covered by the LICENSE file at the root.
+
+This project is not affiliated with, endorsed by, or supported by Payload CMS, Inc. The patches are unofficial.

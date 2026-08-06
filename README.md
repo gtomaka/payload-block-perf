@@ -1,0 +1,211 @@
+# payload-block-perf
+
+Two quadratic hot spots in Payload's admin server, a reproduction that measures them, and patches that remove
+them.
+
+If your Payload admin panel is slow in a way that does not match how much data you have — the **first** document
+you open after a server start takes tens of seconds while the second one is fine, or every hot reload in
+development stalls for half a minute — this may be why. Neither hot spot touches the database or the document.
+Both walk the whole config, so the cost is set by how many block types and `richText` fields you have declared,
+not by what an editor put on the page.
+
+Both are present in **3.87.0**, the current release at the time of writing.
+
+> Unofficial. Not affiliated with Payload CMS, Inc. See [NOTICE](NOTICE).
+
+## Am I affected?
+
+```bash
+pnpm install
+pnpm measure
+```
+
+That builds a synthetic block library, then loads the stock and the patched implementation of both functions
+into one process and times them against the same config. Nothing is installed, patched or reinstalled to do it,
+and the answer does not depend on whether you have adopted the patches yet.
+
+On Payload 3.87.0, Node 24.3, an Apple Silicon laptop, with 12 containers × 4 slots and the leaf count varied:
+
+| leaf blocks | schema paths | `buildClientFieldSchemaMap` | patched | speedup |
+|---|---|---|---|---|
+| 10 | 6,461 | 498 ms | 12 ms | 42× |
+| 20 | 12,831 | 2,023 ms | 22 ms | 94× |
+| 30 | 19,201 | 4,502 ms | 33 ms | 137× |
+| 40 | 25,571 | 8,024 ms | 43 ms | 185× |
+
+Read the shape, not the absolute numbers: **doubling the config roughly quadruples the time.** That is what
+makes this hard to spot — a library small enough to feel fine gives no warning about the one twice its size.
+
+(The absolute figures move with the machine and with how busy it is. The same 40-leaf row measured 8.0 s in the
+run above and 11.2 s an hour later on a busier laptop. The ratio between rows is the stable part.)
+
+The repository also builds a `simple` collection with three plain fields and no blocks. It stays at about a
+millisecond throughout. That is the control: the cost is not in the document, the database, or the collection
+you happened to open.
+
+Vary the size yourself:
+
+```bash
+LEAF_COUNT=10 pnpm measure
+LEAF_COUNT=70 CONTAINER_COUNT=27 SLOTS_PER_CONTAINER=4 pnpm measure
+```
+
+At a size a real content-heavy project reaches — 70 leaf blocks, 27 containers, 108 slots — the curve has gone
+somewhere silly:
+
+| | paths / leaves | stock | patched | speedup |
+|---|---|---|---|---|
+| `buildClientFieldSchemaMap` (per process) | 99,386 | **128,563 ms** | 282 ms | 455× |
+| `getEntityPermissions` (per **request**) | 160,820 | 104 ms | 10 ms | 10× |
+
+Two minutes before the first admin screen can render, then a tenth of a second added to every request after
+that. The second row is the one that never goes away: permissions depend on the user, so there is no cache to
+warm up.
+
+## Defect 1 — `buildClientFieldSchemaMap` rescans the whole map, once per `richText` field
+
+`@payloadcms/ui/dist/utilities/buildClientFieldSchemaMap/traverseFields.js`, the `richText` branch:
+
+```js
+const richTextFieldSchemaMap = new Map()
+for (const [path, subField] of schemaMap.entries()) {
+  if (path.startsWith(`${schemaPath}.`)) {
+    richTextFieldSchemaMap.set(path, subField)
+  }
+}
+```
+
+To collect one `richText` field's sub-paths, it walks **every** entry of the schema map. That walk runs once for
+every `richText` field in the config, so the total is (number of `richText` fields) × (size of the schema map).
+Both factors grow with the config, which is where the quadratic comes from.
+
+The result is cached per collection per process, which is why a warm click never shows it — and why every cold
+server, every deploy, and in development **every hot reload** pays it again before the first screen renders.
+
+The fix: keys that share a prefix are contiguous once sorted, so the same range can be found by binary search
+and read off until the prefix stops matching. The index is memoised per schema map, which Payload already
+caches, so it is built once. The matched keys are then restored to the schema map's own insertion order, so the
+resulting `Map` has the same entries, the same values **and the same iteration order** as before.
+
+## Defect 2 — `populateFieldPermissions` walks a referenced block once per mount point
+
+`payload/dist/utilities/getEntityPermissions/populateFieldPermissions.js`.
+
+The loop that assigns permissions per operation already caches a referenced block's permission object in
+`blockReferencesPermissions` and reuses it. But the loop that follows recurses into `block.fields` regardless,
+rebuilding the identical subtree into that same shared object — once for every place the block is mounted. A
+library where each container slot accepts every leaf block turns that into (containers × slots × leaves) subtree
+walks where (leaves) would do.
+
+Unlike the schema map, **this is not cached**: permissions depend on the user, so it is recomputed on every
+admin request.
+
+The fix skips the repeat walk — but on an **identity** test, not on "have we seen this slug before":
+
+```js
+if (typeof _block === 'string') {
+  if (blockReferencesPermissions[_block] === blockPermission) {
+    continue
+  }
+  if (!blockReferencesPermissions[_block]) {
+    blockReferencesPermissions[_block] = blockPermission
+  }
+}
+```
+
+The distinction is not cosmetic, and getting it wrong is how this repository's first attempt failed its own
+verifier. The cached object and the object at the current mount point are the same only when the operation loop
+took its cache-hit branch. If the cache was filled part way through the *same* field — by recursing into an
+earlier sibling block that mounts the same slug deeper down — then the object here is a different, still-empty
+one. Skipping it leaves `undefined` where a permission should be. On an access-control path that is not an
+optimisation, it is a hole. Comparing by identity skips only the walk that would rewrite a subtree already
+written into that very object.
+
+Whether a config trips that case comes down to the order blocks happen to be listed in. Listing leaves before
+containers avoids it; the reverse does not. Which is a good reason not to depend on the ordering.
+
+## Using the patches in your project
+
+Copy `patches/` into your project, then:
+
+**pnpm 11** — in `pnpm-workspace.yaml` (pnpm 10 and earlier read this from `package.json` under `pnpm`):
+
+```yaml
+patchedDependencies:
+  '@payloadcms/ui@3.87.0': patches/@payloadcms__ui.patch
+  'payload@3.87.0': patches/payload.patch
+```
+
+**npm** — via [`patch-package`](https://github.com/ds300/patch-package): rename the files to its
+`<pkg>+<version>.patch` convention and add `"postinstall": "patch-package"`.
+
+**yarn** — `yarn patch @payloadcms/ui`, apply the same change in the staging directory, `yarn patch-commit`.
+
+**bun** — `bun patch @payloadcms/ui`, apply the same change, `bun patch --commit`.
+
+Pinning to an exact version, as above, is deliberate: an upgrade then fails loudly instead of silently dropping
+the fix. Dropping the version suffix applies the patch to whatever is installed — more convenient, less safe.
+
+### Which versions these apply to
+
+Verified by applying each patch to the published tarball of each version:
+
+| patch | applies cleanly |
+|---|---|
+| `@payloadcms__ui.patch` | **3.20.0 – 3.87.0** (every version sampled across that range) |
+| `payload.patch` | **3.65.0 – 3.87.0** (the file does not exist at 3.64.0 and earlier) |
+
+The `richText` branch behind defect 1 has been there for essentially all of Payload 3.
+
+## Verifying before you trust it
+
+```bash
+pnpm verify:schema-map     # same entries, same values, same iteration order
+pnpm verify:permissions    # raw permission trees, leaf by leaf, across principals that get denied
+```
+
+Both load the stock and the patched implementation into one process and compare their output directly.
+
+The permissions one deserves a paragraph. It guards a **security boundary**, so it compares the **raw**
+`getEntityPermissions` output rather than the sanitized one — `sanitizePermissions` collapses an all-true tree
+to `true`, which would hide every difference for an admin and make the check vacuous. It runs for principals
+that receive denials, not just the admin who receives everything, and it names any leaf that moved.
+
+**If you adopt this patch, run that verifier against your own config.** The safety argument assumes field access
+functions are deterministic within a request; one that counts its own calls, or reads mutable external state,
+would observe the difference. The verifier is the part that answers for your rules rather than for these.
+
+## Seeing it in a browser
+
+The measurements above are headless. To watch the panel itself stall:
+
+```bash
+DB_PUSH=true pnpm dev:push     # first run only — creates the tables
+pnpm build && pnpm start       # a production build; dev adds its own compile time on top
+```
+
+Open `/admin`, create the first user, then open a `layouts` document. The first open after a server start is the
+slow one; reload and open another and it will be fast, because the schema map is now built for that process.
+
+Table count grows quickly with the library size, so start small (`LEAF_COUNT=10`) if you are pushing a schema.
+
+## What is in here
+
+```
+patches/              the two patches
+src/blocks/           the generator — LEAF_COUNT, CONTAINER_COUNT, SLOTS_PER_CONTAINER
+src/collections/      layouts (the library is mounted here), simple (the control)
+scripts/measure.mjs   stock vs patched, both defects, one process
+scripts/verify-*.mjs  the equivalence proofs
+```
+
+The blocks are called `leaf01`, `container01` and their fields `heading` / `body` / `count` / `enabled` on
+purpose. These defects are about the shape of a config, not about what the blocks mean.
+
+## Status
+
+Not submitted upstream yet. The patches change compiled `dist` output, which is the right shape for adopting a
+fix today and the wrong shape for a pull request — that would target `src` on the `3.x` branch, with a test.
+
+Payload 4 (`main`) appears to carry the same two shapes, but this repository does not test it, because it pins a
+stable 3.x release.

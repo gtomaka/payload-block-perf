@@ -1,0 +1,81 @@
+diff --git a/dist/utilities/buildClientFieldSchemaMap/traverseFields.js b/dist/utilities/buildClientFieldSchemaMap/traverseFields.js
+index 8708aca..7774866 100644
+--- a/dist/utilities/buildClientFieldSchemaMap/traverseFields.js
++++ b/dist/utilities/buildClientFieldSchemaMap/traverseFields.js
+@@ -1,5 +1,63 @@
+ import { createClientBlocks, createClientFields } from 'payload';
+ import { fieldAffectsData, getFieldPaths, tabHasName } from 'payload/shared';
++
++// PAYLOAD-BLOCK-PERF — the richText branch below rescans the ENTIRE schema map, once per richText field.
++//
++// Upstream collects a richText field's sub-paths by walking every entry of `schemaMap` and keeping the ones
++// whose key carries the field's prefix. That walk runs once for EVERY richText field, so the total cost is
++// (number of richText fields) x (size of the schema map). Both factors grow with the config, which makes the
++// build quadratic in config size: unnoticeable on a small config, dominant on a large block library. The
++// result is cached per collection per process, so a warm click never shows it — but every cold server, every
++// deploy, and in development every hot reload pays it before the first screen can render.
++//
++// Keys that share a prefix are contiguous once sorted, so the same range can be located by binary search and
++// read off until the prefix stops matching: O(log n + k) per field instead of O(n). The index is memoised per
++// schema map (which `getClientSchemaMap` already caches), so it is built once.
++//
++// The matched keys are then restored to the schema map's own insertion order, because that is the order the
++// linear scan emitted them in. The replacement therefore produces a Map with the same entries, the same
++// values AND the same iteration order — not merely an equivalent one.
++//
++// Proof, not assertion: `pnpm verify:schema-map` builds the map with both implementations in one process and
++// compares them key by key, value by value, and position by position.
++//
++// https://github.com/gtomaka/payload-block-perf
++const __schemaMapIndex = new WeakMap();
++function __indexOf(schemaMap) {
++  let index = __schemaMapIndex.get(schemaMap);
++  if (!index) {
++    const keys = [
++      ...schemaMap.keys()
++    ];
++    const order = new Map();
++    for(let i = 0; i < keys.length; i++)order.set(keys[i], i);
++    index = {
++      order,
++      sorted: [
++        ...keys
++      ].sort()
++    };
++    __schemaMapIndex.set(schemaMap, index);
++  }
++  return index;
++}
++function __entriesWithPrefix(schemaMap, prefix) {
++  const { order, sorted } = __indexOf(schemaMap);
++  let lo = 0;
++  let hi = sorted.length;
++  while(lo < hi){
++    const mid = lo + hi >> 1;
++    if (sorted[mid] < prefix) lo = mid + 1;
++    else hi = mid;
++  }
++  const matched = [];
++  for(let i = lo; i < sorted.length && sorted[i].startsWith(prefix); i++)matched.push(sorted[i]);
++  matched.sort((a, b)=>order.get(a) - order.get(b));
++  return matched.map((key)=>[
++      key,
++      schemaMap.get(key)
++    ]);
++}
+ export const traverseFields = ({
+   clientSchemaMap,
+   config,
+@@ -106,10 +164,8 @@ export const traverseFields = ({
+           // 3. add them to the client schema map
+           // So these would basically be all fields that are not part of the client config already
+           const richTextFieldSchemaMap = new Map();
+-          for (const [path, subField] of schemaMap.entries()) {
+-            if (path.startsWith(`${schemaPath}.`)) {
+-              richTextFieldSchemaMap.set(path, subField);
+-            }
++          for (const [path, subField] of __entriesWithPrefix(schemaMap, `${schemaPath}.`)) {
++            richTextFieldSchemaMap.set(path, subField);
+           }
+           // Now loop through them, convert each entry to a client field and add it to the client schema map.
+           // Schema map values are a union: Block | Field | Tab | { fields: Field[] }.

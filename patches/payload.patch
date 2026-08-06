@@ -1,0 +1,65 @@
+diff --git a/dist/utilities/getEntityPermissions/populateFieldPermissions.js b/dist/utilities/getEntityPermissions/populateFieldPermissions.js
+index d04e402..020e11d 100644
+--- a/dist/utilities/getEntityPermissions/populateFieldPermissions.js
++++ b/dist/utilities/getEntityPermissions/populateFieldPermissions.js
+@@ -133,14 +133,55 @@ target, operation, value, promises)=>{
+                     if (!blockPermission) {
+                         continue;
+                     }
++                    // PAYLOAD-BLOCK-PERF — walk a referenced block's subtree ONCE per request, not once
++                    // per mount point.
++                    //
++                    // `blockReferencesPermissions` already caches a referenced block's permission OBJECT, and
++                    // the loop above finds that object and reuses it. But the recursion below then ran anyway,
++                    // rebuilding the identical subtree into that same shared object, once for every place the
++                    // block is mounted. A library where each container slot accepts every leaf block turns that
++                    // into (containers x slots x leaves) subtree walks where (leaves) would do.
++                    //
++                    // Unlike the schema map, this result is NOT cached — permissions depend on the user, so it
++                    // is recomputed on every admin request.
++                    //
++                    // The test below is an IDENTITY test, and it has to be. "Have we seen this slug before?" is
++                    // the obvious condition and it is wrong: the cached object and the object at the current
++                    // mount point are the same only when the operation loop above took its cache-hit branch and
++                    // assigned the cached object into `blocksPermissions`. If the cache was instead filled part
++                    // way through THIS field — by recursing into an earlier sibling block that mounts the same
++                    // slug deeper down — then the object here is a different, still-empty one, and skipping it
++                    // silently leaves a hole where a permission subtree should be. That shows up as `undefined`
++                    // in place of `true`/`false`, which is exactly the sort of thing that must not happen on an
++                    // access-control path. Comparing by identity skips only the walk that would rewrite a
++                    // subtree already written into that very object.
++                    //
++                    // Given identity, safety follows from what upstream already does: the second walk would
++                    // write, into the same object, the values the first walk put there. Field access functions
++                    // receive `{ id, data, doc, req }` — no path, no mount point — so within one request they
++                    // cannot answer differently at a second mount.
++                    //
++                    // This is a SECURITY BOUNDARY, so that argument is not left standing on its own.
++                    // `pnpm verify:permissions` compares the RAW permission trees — not the sanitized ones,
++                    // which collapse an all-true tree to `true` and would hide every difference for an admin —
++                    // across principals that receive denials, leaf by leaf.
++                    //
++                    // Caveat worth stating out loud: the argument assumes field access functions are
++                    // deterministic within a request. One that counts its own calls, or reads mutable external
++                    // state, would observe the difference. Run the verifier against YOUR config.
++                    //
++                    // https://github.com/gtomaka/payload-block-perf
++                    if (typeof _block === 'string') {
++                        if (blockReferencesPermissions[_block] === blockPermission) {
++                            continue;
++                        }
++                        if (!blockReferencesPermissions[_block]) {
++                            blockReferencesPermissions[_block] = blockPermission;
++                        }
++                    }
+                     if (!blockPermission.fields) {
+                         blockPermission.fields = {};
+                     }
+-                    // Handle block references with caching - store as promise that will be resolved later
+-                    if (typeof _block === 'string' && !blockReferencesPermissions[_block]) {
+-                        // Mark this block as being processed by storing a reference
+-                        blockReferencesPermissions[_block] = blockPermission;
+-                    }
+                     // Recursively process block fields synchronously
+                     populateFieldPermissions({
+                         id,

@@ -1,0 +1,25 @@
+# pnpm 11 reads build permissions from `allowBuilds` here; pnpm 10 reads `onlyBuiltDependencies`. Both are
+# listed so the repository installs on either. (pnpm no longer reads the `pnpm` field in package.json.)
+allowBuilds:
+  esbuild: true
+  sharp: true
+  unrs-resolver: true
+
+onlyBuiltDependencies:
+  - esbuild
+  - sharp
+  - unrs-resolver
+
+# ── The patches ─────────────────────────────────────────────────────────────────────────────────────────────
+#
+# Left commented out ON PURPOSE. Out of the box this repository installs STOCK Payload, so `pnpm dev` shows the
+# real behaviour and `pnpm measure` reports an honest before-and-after. Uncomment the block below and run
+# `pnpm install` to adopt the fixes here; copy it into your own project to adopt them there.
+#
+# Pinning to an exact version — as written below — is deliberate: a Payload upgrade then FAILS LOUDLY instead of
+# silently dropping the fix. Dropping the `@3.87.0` suffix makes pnpm apply the patch to whatever version is
+# installed, which is more convenient and less safe. Choose knowingly.
+#
+# patchedDependencies:
+#   '@payloadcms/ui@3.87.0': patches/@payloadcms__ui.patch
+#   'payload@3.87.0': patches/payload.patch
