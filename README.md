@@ -178,8 +178,9 @@ DB_PUSH=true pnpm dev:push     # first run only — creates the tables
 pnpm build && pnpm start       # a production build; dev adds its own compile time on top
 ```
 
-Open `/admin`, create the first user, then open a `layouts` document. The first open after a server start is the
-slow one; reload and open another and it will be fast, because the schema map is now built for that process.
+Open `/admin`, create the first user, then open a `layouts` document. Expect the first open after a server start
+to be the slow one and later opens to be fast: `getClientSchemaMap` keeps the built map in a process global
+keyed by collection slug and returns early on a hit, so the cost is paid once per process.
 
 Table count grows quickly with the library size, so start small (`LEAF_COUNT=10`) if you are pushing a schema.
 
@@ -195,6 +196,22 @@ scripts/verify-*.mjs  the equivalence proofs
 
 The blocks are called `leaf01`, `container01` and their fields `heading` / `body` / `count` / `enabled` on
 purpose. These defects are about the shape of a config, not about what the blocks mean.
+
+## What was actually run
+
+Worth being explicit, since the point of this repo is evidence:
+
+- Both defects measured on 3.87.0 across four library sizes, stock against patched in one process.
+- `pnpm verify:schema-map` and `pnpm verify:permissions` green. The permissions verifier is not decorative — it
+  rejected the first version of that patch with 270 differences, which is how the identity bug above was found.
+- The patches applied to published tarballs with `patch --dry-run` for the version ranges in the table.
+- `pnpm install` with `patchedDependencies` uncommented, then confirmed the patched code is what ends up in
+  `node_modules`.
+- `DB_PUSH=true` schema push and `/admin` served over HTTP.
+
+Not run here: the npm / yarn / bun instructions above (written from their documented behaviour, not executed),
+a production `pnpm build && pnpm start`, and the patched code on any version other than 3.87.0 — the version
+table says the patches *apply*, which is not the same as saying they were exercised there.
 
 ## Status
 
