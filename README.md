@@ -174,11 +174,11 @@ would see the difference. Only a run against your rules answers for your rules.
 The measurements above are headless. To watch the panel itself stall:
 
 ```bash
-DB_PUSH=true pnpm dev:push     # first run only — creates the tables
-pnpm build && pnpm start       # a production build; dev adds its own compile time on top
+pnpm seed        # creates the tables, an admin user and one layout document
+pnpm dev         # http://localhost:3000/admin — admin@example.com / admin
 ```
 
-Open `/admin`, create the first user, then open a `layouts` document. Expect the first open after a server start
+Open a `layouts` document. Expect the first open after a server start
 to be the slow one and later opens to be fast: `getClientSchemaMap` keeps the built map in a process global
 keyed by collection slug and returns early on a hit, so the cost is paid once per process.
 
