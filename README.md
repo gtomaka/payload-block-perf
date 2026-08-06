@@ -142,12 +142,17 @@ the fix. Dropping the version suffix applies the patch to whatever is installed 
 
 ### Which versions these apply to
 
-Verified by applying each patch to the published tarball of each version:
+Checked by applying each patch to the published tarball of each version:
 
 | patch | applies cleanly |
 |---|---|
 | `@payloadcms__ui.patch` | **3.20.0 – 3.87.0** (every version sampled across that range) |
 | `payload.patch` | **3.65.0 – 3.87.0** (the file does not exist at 3.64.0 and earlier) |
+
+**Everything in this repository was run on 3.87.0 only.** That table means the diff applies without conflict,
+which is a statement about the surrounding lines — not about the patched code having been executed there. If
+you are on an older version, apply the patch and run `pnpm verify:schema-map` and `pnpm verify:permissions`
+against your own config before trusting it.
 
 The `richText` branch behind defect 1 has been there for essentially all of Payload 3.
 
