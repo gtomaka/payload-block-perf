@@ -1,11 +1,15 @@
 diff --git a/dist/utilities/getEntityPermissions/populateFieldPermissions.js b/dist/utilities/getEntityPermissions/populateFieldPermissions.js
-index d04e402..478656b 100644
+index d04e402..b0027b0 100644
 --- a/dist/utilities/getEntityPermissions/populateFieldPermissions.js
 +++ b/dist/utilities/getEntityPermissions/populateFieldPermissions.js
-@@ -133,14 +133,35 @@ target, operation, value, promises)=>{
-                     if (!blockPermission) {
-                         continue;
+@@ -136,10 +136,32 @@ target, operation, value, promises)=>{
+                     if (!blockPermission.fields) {
+                         blockPermission.fields = {};
                      }
+-                    // Handle block references with caching - store as promise that will be resolved later
+-                    if (typeof _block === 'string' && !blockReferencesPermissions[_block]) {
+-                        // Mark this block as being processed by storing a reference
+-                        blockReferencesPermissions[_block] = blockPermission;
 +                    // PAYLOAD-BLOCK-PERF: the recursion below ran once per mount point of a referenced block,
 +                    // although the loop above already reuses the cached permission object. With containers
 +                    // whose slots each accept every leaf, that is (containers x slots x leaves) subtree walks
@@ -25,21 +29,13 @@ index d04e402..478656b 100644
 +                    // denied, which is the check that answers for a specific config.
 +                    // https://github.com/gtomaka/payload-block-perf
 +                    if (typeof _block === 'string') {
-+                        if (blockReferencesPermissions[_block] === blockPermission) {
++                        const cached = blockReferencesPermissions[_block];
++                        if (cached === blockPermission) {
 +                            continue;
 +                        }
-+                        if (!blockReferencesPermissions[_block]) {
++                        if (!cached) {
 +                            blockReferencesPermissions[_block] = blockPermission;
 +                        }
-+                    }
-                     if (!blockPermission.fields) {
-                         blockPermission.fields = {};
                      }
--                    // Handle block references with caching - store as promise that will be resolved later
--                    if (typeof _block === 'string' && !blockReferencesPermissions[_block]) {
--                        // Mark this block as being processed by storing a reference
--                        blockReferencesPermissions[_block] = blockPermission;
--                    }
                      // Recursively process block fields synchronously
                      populateFieldPermissions({
-                         id,

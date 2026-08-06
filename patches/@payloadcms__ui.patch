@@ -1,8 +1,8 @@
 diff --git a/dist/utilities/buildClientFieldSchemaMap/traverseFields.js b/dist/utilities/buildClientFieldSchemaMap/traverseFields.js
-index 8708aca..ece7da1 100644
+index 8708aca..2fff6a8 100644
 --- a/dist/utilities/buildClientFieldSchemaMap/traverseFields.js
 +++ b/dist/utilities/buildClientFieldSchemaMap/traverseFields.js
-@@ -1,5 +1,53 @@
+@@ -1,5 +1,43 @@
  import { createClientBlocks, createClientFields } from 'payload';
  import { fieldAffectsData, getFieldPaths, tabHasName } from 'payload/shared';
 +
@@ -18,45 +18,35 @@ index 8708aca..ece7da1 100644
 +// Checked by `pnpm verify:schema-map`: entries, values and order.
 +// https://github.com/gtomaka/payload-block-perf
 +const __schemaMapIndex = new WeakMap();
-+function __indexOf(schemaMap) {
++
++function __indexFor(schemaMap) {
 +  let index = __schemaMapIndex.get(schemaMap);
 +  if (!index) {
-+    const keys = [
-+      ...schemaMap.keys()
-+    ];
 +    const order = new Map();
-+    for(let i = 0; i < keys.length; i++)order.set(keys[i], i);
-+    index = {
-+      order,
-+      sorted: [
-+        ...keys
-+      ].sort()
-+    };
++    for (const key of schemaMap.keys()) order.set(key, order.size);
++    index = { order, sorted: [...order.keys()].sort() };
 +    __schemaMapIndex.set(schemaMap, index);
 +  }
 +  return index;
 +}
++
 +function __entriesWithPrefix(schemaMap, prefix) {
-+  const { order, sorted } = __indexOf(schemaMap);
++  const { order, sorted } = __indexFor(schemaMap);
 +  let lo = 0;
 +  let hi = sorted.length;
-+  while(lo < hi){
-+    const mid = lo + hi >> 1;
++  while (lo < hi) {
++    const mid = (lo + hi) >> 1;
 +    if (sorted[mid] < prefix) lo = mid + 1;
 +    else hi = mid;
 +  }
 +  const matched = [];
-+  for(let i = lo; i < sorted.length && sorted[i].startsWith(prefix); i++)matched.push(sorted[i]);
-+  matched.sort((a, b)=>order.get(a) - order.get(b));
-+  return matched.map((key)=>[
-+      key,
-+      schemaMap.get(key)
-+    ]);
++  while (lo < sorted.length && sorted[lo].startsWith(prefix)) matched.push(sorted[lo++]);
++  return matched.sort((a, b) => order.get(a) - order.get(b)).map((key) => [key, schemaMap.get(key)]);
 +}
  export const traverseFields = ({
    clientSchemaMap,
    config,
-@@ -106,10 +154,8 @@ export const traverseFields = ({
+@@ -106,10 +144,8 @@ export const traverseFields = ({
            // 3. add them to the client schema map
            // So these would basically be all fields that are not part of the client config already
            const richTextFieldSchemaMap = new Map();
