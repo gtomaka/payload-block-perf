@@ -33,15 +33,13 @@ On Payload 3.87.0, Node 24.3, an Apple Silicon laptop, with 12 containers × 4 s
 | 30 | 19,201 | 4,502 ms | 33 ms | 137× |
 | 40 | 25,571 | 8,024 ms | 43 ms | 185× |
 
-Read the shape, not the absolute numbers: **doubling the config roughly quadruples the time.** That is what
-makes this hard to spot — a library small enough to feel fine gives no warning about the one twice its size.
+**Doubling the config roughly quadruples the time**, which is what makes this hard to spot: a library small
+enough to feel fine says nothing about the one twice its size. The absolute figures move with the machine —
+the 40-leaf row measured 8.0 s here and 11.2 s an hour later on a busier laptop — so the ratios are the part
+to read.
 
-(The absolute figures move with the machine and with how busy it is. The same 40-leaf row measured 8.0 s in the
-run above and 11.2 s an hour later on a busier laptop. The ratio between rows is the stable part.)
-
-The repository also builds a `simple` collection with three plain fields and no blocks. It stays at about a
-millisecond throughout. That is the control: the cost is not in the document, the database, or the collection
-you happened to open.
+The repo also builds a `simple` collection with three plain fields and no blocks. It stays at about a
+millisecond. That is the control: the cost is not in the document, the database, or the collection you opened.
 
 Vary the size yourself:
 
@@ -50,17 +48,15 @@ LEAF_COUNT=10 pnpm measure
 LEAF_COUNT=70 CONTAINER_COUNT=27 SLOTS_PER_CONTAINER=4 pnpm measure
 ```
 
-At a size a real content-heavy project reaches — 70 leaf blocks, 27 containers, 108 slots — the curve has gone
-somewhere silly:
+At 70 leaf blocks, 27 containers and 108 slots:
 
 | | paths / leaves | stock | patched | speedup |
 |---|---|---|---|---|
 | `buildClientFieldSchemaMap` (per process) | 99,386 | **128,563 ms** | 282 ms | 455× |
 | `getEntityPermissions` (per **request**) | 160,820 | 104 ms | 10 ms | 10× |
 
-Two minutes before the first admin screen can render, then a tenth of a second added to every request after
-that. The second row is the one that never goes away: permissions depend on the user, so there is no cache to
-warm up.
+Two minutes before the first admin screen renders, then 100 ms on every request after that. The second row
+never warms up: permissions depend on the user, so nothing caches them.
 
 ## Defect 1 — `buildClientFieldSchemaMap` rescans the whole map, once per `richText` field
 
@@ -113,16 +109,14 @@ if (typeof _block === 'string') {
 }
 ```
 
-The distinction is not cosmetic, and getting it wrong is how this repository's first attempt failed its own
-verifier. The cached object and the object at the current mount point are the same only when the operation loop
-took its cache-hit branch. If the cache was filled part way through the *same* field — by recursing into an
-earlier sibling block that mounts the same slug deeper down — then the object here is a different, still-empty
-one. Skipping it leaves `undefined` where a permission should be. On an access-control path that is not an
-optimisation, it is a hole. Comparing by identity skips only the walk that would rewrite a subtree already
-written into that very object.
+Getting that wrong is how the first attempt here failed its own verifier. The cached object is the object at
+the current mount point only when the operation loop took its cache-hit branch. If the cache was filled part
+way through the *same* field — by recursing into an earlier sibling that mounts the same slug deeper down —
+then this one is a different, still-empty object, and skipping it leaves `undefined` where a permission
+belongs. Comparing by identity skips only the walk that would rewrite a subtree already in that object.
 
-Whether a config trips that case comes down to the order blocks happen to be listed in. Listing leaves before
-containers avoids it; the reverse does not. Which is a good reason not to depend on the ordering.
+Whether a config hits that case depends on the order blocks are listed in: leaves before containers avoids it,
+the reverse does not. Not something to rely on.
 
 ## Using the patches in your project
 
@@ -166,14 +160,14 @@ pnpm verify:permissions    # raw permission trees, leaf by leaf, across principa
 
 Both load the stock and the patched implementation into one process and compare their output directly.
 
-The permissions one deserves a paragraph. It guards a **security boundary**, so it compares the **raw**
-`getEntityPermissions` output rather than the sanitized one — `sanitizePermissions` collapses an all-true tree
-to `true`, which would hide every difference for an admin and make the check vacuous. It runs for principals
-that receive denials, not just the admin who receives everything, and it names any leaf that moved.
+The permissions patch touches access control, so its verifier compares the **raw** `getEntityPermissions`
+output rather than the sanitized one — `sanitizePermissions` collapses an all-true tree to `true`, which would
+hide every difference for an admin. It runs principals that get denied, not just the admin who gets everything,
+and names any leaf that moved.
 
-**If you adopt this patch, run that verifier against your own config.** The safety argument assumes field access
-functions are deterministic within a request; one that counts its own calls, or reads mutable external state,
-would observe the difference. The verifier is the part that answers for your rules rather than for these.
+**Run it against your own config before adopting the patch.** The safety argument assumes field access
+functions are deterministic within a request; one that counts its own calls or reads mutable external state
+would see the difference. Only a run against your rules answers for your rules.
 
 ## Seeing it in a browser
 

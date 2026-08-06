@@ -1,20 +1,9 @@
 /**
- * Prove that the schema-map patch changes SPEED and nothing else.
+ * Compares stock and patched `buildClientFieldSchemaMap` output: same keys, same values, same iteration order.
  *
- * A three-hundred-fold speedup is exactly the kind that turns out to be a behaviour change, so this does not
- * compare totals. It loads both implementations into one process, against one config, and compares the two
- * resulting maps three ways:
- *
- *   1. the same keys, and no others
- *   2. the same value for every key — by object identity where the value comes straight from the config, and
- *      deep-equal where it was constructed
- *   3. the same ITERATION ORDER
- *
- * The third check is the reason the patch bothers to restore insertion order after the binary search. A Map with
- * matching entries in a different order would pass most reasonable tests, and it would still be a change in
- * observable behaviour that nobody asked for.
- *
- * Run: pnpm verify:schema-map
+ * Values are compared by identity where they come straight from the config and deep-equal where they were
+ * built. The order check is why the patch restores insertion order after its binary search — a Map with
+ * matching entries in a different order would pass most tests and still be a behaviour change.
  */
 
 import path from 'node:path'

@@ -10,15 +10,11 @@ onlyBuiltDependencies:
   - sharp
   - unrs-resolver
 
-# ── The patches ─────────────────────────────────────────────────────────────────────────────────────────────
+# Commented out on purpose: this repo installs stock Payload, so `pnpm dev` shows the real behaviour and
+# `pnpm measure` has something to compare against. Uncomment and run `pnpm install` to apply the patches here.
 #
-# Left commented out ON PURPOSE. Out of the box this repository installs STOCK Payload, so `pnpm dev` shows the
-# real behaviour and `pnpm measure` reports an honest before-and-after. Uncomment the block below and run
-# `pnpm install` to adopt the fixes here; copy it into your own project to adopt them there.
-#
-# Pinning to an exact version — as written below — is deliberate: a Payload upgrade then FAILS LOUDLY instead of
-# silently dropping the fix. Dropping the `@3.87.0` suffix makes pnpm apply the patch to whatever version is
-# installed, which is more convenient and less safe. Choose knowingly.
+# The version pin means an upgrade fails instead of silently dropping the fix. Without the `@3.87.0` suffix
+# pnpm applies the patch to whatever is installed — more convenient, less safe.
 #
 # patchedDependencies:
 #   '@payloadcms/ui@3.87.0': patches/@payloadcms__ui.patch

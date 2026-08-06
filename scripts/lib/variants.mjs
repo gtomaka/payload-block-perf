@@ -4,16 +4,13 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 /**
- * Stage a stock copy and a patched copy of one package directory, side by side, so both can be loaded into a
- * single process and compared.
+ * Stages a stock copy and a patched copy of one package directory so both can be loaded into one process.
  *
- * Two properties matter here:
+ * Works either way round: it detects the installed state from a marker the patch introduces, then applies the
+ * patch forwards or backwards to produce whichever variant is missing.
  *
- *   1. It works whether or not the patch is currently installed. The installed state is detected by looking for
- *      a marker the patch introduces, and the missing variant is produced by applying the patch forwards or
- *      backwards as needed. So `pnpm measure` tells the same story before and after you adopt the patch.
- *   2. The copies are placed as SIBLINGS of the original directory. Relative imports inside them keep working,
- *      and bare imports still resolve up through the same `node_modules`, so nothing but the traversal differs.
+ * The copies go next to the original directory so relative imports still resolve inside them and bare imports
+ * still resolve up through the same `node_modules`. Nothing but the traversal differs.
  */
 
 const MARKER = 'PAYLOAD-BLOCK-PERF'

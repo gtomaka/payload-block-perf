@@ -7,10 +7,9 @@ const isAdmin = ({ req }: { req: { user?: { role?: string } | null } }) => req.u
 /**
  * The collection the block library is mounted on.
  *
- * Access control is deliberately not open: `getEntityPermissions` has to produce a tree with some `false` leaves
- * in it, otherwise a comparison between two implementations proves nothing for anyone but an admin. The
- * field-level rule on `adminNote` is there for the same reason — it denies at a depth that a whole-collection
- * rule would not reach.
+ * Access control is not open, so that `getEntityPermissions` produces a tree with `false` leaves in it — a
+ * comparison of two all-true trees would prove nothing. The field rule on `adminNote` denies at a depth a
+ * collection-level rule does not reach.
  */
 export const Layouts: CollectionConfig = {
   slug: 'layouts',

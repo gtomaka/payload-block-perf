@@ -25,8 +25,7 @@ export default buildConfig({
   blocks: allBlocks,
   collections: [Users, Media, Layouts, Simple],
   editor: lexicalEditor(),
-  // Defaulted so the repository runs with no setup at all. This is a local reproduction with no data worth
-  // protecting; set PAYLOAD_SECRET in `.env` if you point it at anything real.
+  // Defaulted so the repo runs with no setup. Set PAYLOAD_SECRET if you point this at anything real.
   secret: process.env.PAYLOAD_SECRET || 'payload-block-perf-local-reproduction-only',
   typescript: {
     outputFile: path.resolve(dirname, 'payload-types.ts'),
@@ -35,9 +34,8 @@ export default buildConfig({
     client: {
       url: process.env.DATABASE_URL || 'file:./repro.db',
     },
-    // Off by default: the measurement scripts never read or write a document, and pushing a schema for a large
-    // generated library costs minutes and thousands of tables. `pnpm dev:push` turns it on for the browser
-    // walkthrough, which is the only part that needs real tables.
+    // Off by default: the scripts never touch a document, and pushing a large generated library costs minutes
+    // and thousands of tables. `pnpm dev:push` turns it on for the browser walkthrough, which needs tables.
     push: process.env.DB_PUSH === 'true',
   }),
   sharp,

@@ -1,12 +1,10 @@
 /**
- * "Am I affected, and by how much?"
+ * Times stock against patched, for both hot functions, in one process and against one config.
  *
- * Loads the stock and the patched implementation of BOTH hot functions into one process and times them against
- * the same config, so a single command shows the before and the after. Nothing is installed or reinstalled, and
- * the answer does not depend on whether you have adopted the patches yet.
+ * Nothing is installed or reinstalled to do it, so the numbers do not depend on whether the patches are
+ * currently applied.
  *
- * Run:  pnpm measure
- * Size: LEAF_COUNT=70 CONTAINER_COUNT=27 SLOTS_PER_CONTAINER=4 pnpm measure
+ * Size it with LEAF_COUNT, CONTAINER_COUNT and SLOTS_PER_CONTAINER.
  */
 
 import { readFileSync } from 'node:fs'
@@ -148,11 +146,10 @@ rule()
 perms.cleanup()
 
 console.log(`
-  The 'simple' collection has three plain fields and no blocks. It is the control: if the cost came from
-  the document, the database, or the collection being opened, it would be slow too. It is not. The cost is
-  a function of the SIZE OF THE CONFIG, and every collection pays it.
+  'simple' is the control: three plain fields, no blocks. It stays fast, so the cost is in the config, not
+  in the document, the database, or the collection you opened.
 
-  Change the library size to see the shape of the curve:
+  Change the library size to see the curve:
       LEAF_COUNT=10 pnpm measure
       LEAF_COUNT=70 CONTAINER_COUNT=27 pnpm measure
 `)

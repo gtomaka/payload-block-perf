@@ -1,20 +1,11 @@
 /**
- * Prove that the permissions patch changes SPEED and nothing else.
+ * Compares stock and patched `getEntityPermissions` output, leaf by leaf.
  *
- * This one guards a SECURITY BOUNDARY, so the bar is higher than for the schema map. A wrong answer here does
- * not make a screen slow; it grants or denies access. Three things follow from that:
+ * Two choices matter here. It compares the raw trees rather than sanitized ones, because
+ * `sanitizePermissions` collapses an all-true tree to `true` and would hide any difference for an admin. And
+ * it runs principals that get denied, because a patch leaking `true` everywhere would pass an admin-only check.
  *
- *   - The comparison is on the RAW `getEntityPermissions` output, never the sanitized one. `sanitizePermissions`
- *     collapses an all-true tree to `true`, which would hide every difference for an admin and make the whole
- *     exercise vacuous.
- *   - It runs for principals that receive DENIALS, not only the admin who receives everything. A patch that
- *     leaked `true` everywhere would sail through an admin-only check.
- *   - It compares every leaf by path and names the ones that moved, instead of reporting a boolean.
- *
- * If you are adopting the patch in your own project, run this against YOUR config — that is the only run that
- * tells you anything about your access rules.
- *
- * Run: pnpm verify:permissions
+ * This run only answers for the config in this repo. Run it against your own before adopting the patch.
  */
 
 import path from 'node:path'
@@ -62,10 +53,8 @@ const req = (user) => ({
 })
 
 /**
- * Timestamps are blanked before comparison.
- *
- * An access rule that builds a `Where` containing `something <= new Date()` legitimately differs between two
- * calls milliseconds apart. Left in, that shows up as a difference caused by the harness rather than the patch.
+ * Timestamps are blanked first: an access rule building `something <= new Date()` legitimately differs between
+ * two calls milliseconds apart, which would otherwise read as a difference the patch caused.
  */
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/
 const normalise = (value) =>
@@ -125,7 +114,7 @@ for (const { label, user } of principals) {
       diffs.push(`${key}: ${JSON.stringify(va)} -> ${JSON.stringify(vb)}`)
     }
 
-    // A run where nothing is ever denied would prove nothing, so the denials are counted and reported.
+    // Reported so the output shows the comparison actually exercised denials.
     const denied = [...fa.values()].filter((v) => v === false).length
 
     comparisons += 1
